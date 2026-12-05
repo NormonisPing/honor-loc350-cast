@@ -27,6 +27,6 @@
             </intent-filter>
         </activity>
 
-        <service android:name="org.jupnp.android.AndroidUpnpServiceImpl" />
+        <!-- <service android:name="org.jupnp.android.AndroidUpnpServiceImpl" /> -->
     </application>
 </manifest>
