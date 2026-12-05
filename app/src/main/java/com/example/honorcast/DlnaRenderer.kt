@@ -90,7 +90,8 @@ class CastAVTransportService(
         nextURIMetaData: String
     ) {}
     override fun setPlayMode(instanceId: UnsignedIntegerFourBytes, newPlayMode: String) {}
-
+    // override fun setPlayMode(instanceId: UnsignedIntegerFourBytes, newPlayMode: String) {}
+    override fun setRecordQualityMode(instanceId: UnsignedIntegerFourBytes, newRecordQualityMode: String) {}
     override fun getCurrentInstanceIds(): Array<UnsignedIntegerFourBytes> {
         return arrayOf(UnsignedIntegerFourBytes(0))
     }
