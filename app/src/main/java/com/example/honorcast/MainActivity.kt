@@ -1,12 +1,8 @@
 package com.example.honorcast
 
-import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.content.ServiceConnection
 import android.net.wifi.WifiManager
 import android.os.Bundle
-import android.os.IBinder
 import android.view.KeyEvent
 import android.view.View
 import android.widget.TextView
@@ -14,8 +10,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import org.jupnp.android.AndroidUpnpService
-import org.jupnp.android.AndroidUpnpServiceImpl
+import org.jupnp.DefaultUpnpServiceConfiguration
+import org.jupnp.UpnpService
+import org.jupnp.UpnpServiceImpl
 import org.jupnp.binding.annotations.AnnotationLocalServiceBinder
 import org.jupnp.model.DefaultServiceManager
 import org.jupnp.model.meta.DeviceDetails
@@ -37,22 +34,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var standbyView: View
     private lateinit var statusText: TextView
     private lateinit var multicastLock: WifiManager.MulticastLock
-    private var upnpService: AndroidUpnpService? = null
-
-    private val serviceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName, service: IBinder) {
-            upnpService = service as AndroidUpnpService
-            registerDlnaDevice()
-            runOnUiThread {
-                val ip = getLocalIpAddress() ?: "未获取 IP"
-                statusText.text = "DLNA 服务已就绪 · 本机 IP: $ip"
-            }
-        }
-
-        override fun onServiceDisconnected(name: ComponentName) {
-            upnpService = null
-        }
-    }
+    private var upnpService: UpnpService? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,16 +55,27 @@ class MainActivity : AppCompatActivity() {
         player = ExoPlayer.Builder(this).build()
         playerView.player = player
 
-        // 3. 启动并绑定 jUPnP 后台服务
-        bindService(
-            Intent(this, AndroidUpnpServiceImpl::class.java),
-            serviceConnection,
-            Context.BIND_AUTO_CREATE
-        )
+        // 3. 在后台线程直接启动 jUPnP 服务
+        Thread {
+            try {
+                val service = UpnpServiceImpl(DefaultUpnpServiceConfiguration())
+                service.startup()
+                upnpService = service
+                registerDlnaDevice(service)
+                runOnUiThread {
+                    val ip = getLocalIpAddress() ?: "未获取 IP"
+                    statusText.text = "DLNA 服务已就绪 · 本机 IP: $ip"
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    statusText.text = "DLNA 启动失败: ${e.message}"
+                }
+            }
+        }.start()
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun registerDlnaDevice() {
+    private fun registerDlnaDevice(service: UpnpService) {
         val avService = AnnotationLocalServiceBinder()
             .read(CastAVTransportService::class.java) as LocalService<CastAVTransportService>
 
@@ -121,7 +114,7 @@ class MainActivity : AppCompatActivity() {
             ModelDetails("LOK-350", "HarmonyOS 1.0 Cast Receiver", "1.0")
         )
         val localDevice = LocalDevice(identity, UDADeviceType("MediaRenderer", 1), details, avService)
-        upnpService?.registry?.addDevice(localDevice)
+        service.registry.addDevice(localDevice)
     }
 
     private fun getLocalIpAddress(): String? {
@@ -167,10 +160,12 @@ class MainActivity : AppCompatActivity() {
         if (multicastLock.isHeld) {
             multicastLock.release()
         }
-        try {
-            unbindService(serviceConnection)
-        } catch (_: Exception) {
-        }
+        Thread {
+            try {
+                upnpService?.shutdown()
+            } catch (_: Exception) {
+            }
+        }.start()
         player.release()
     }
 }
