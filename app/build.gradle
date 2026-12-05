@@ -71,7 +71,7 @@ dependencies {
     // implementation 'org.slf4j:slf4j-android:1.7.36'
 
     // Jetty 嵌入式 HTTP 服务（jUPnP Android 依赖）
-    implementation 'org.eclipse.jetty:jetty-server:8.1.22.v20160922'
-    implementation 'org.eclipse.jetty:jetty-servlet:8.1.22.v20160922'
-    implementation 'org.eclipse.jetty:jetty-client:8.1.22.v20160922'
+    // implementation 'org.eclipse.jetty:jetty-server:8.1.22.v20160922'
+    // implementation 'org.eclipse.jetty:jetty-servlet:8.1.22.v20160922'
+    // implementation 'org.eclipse.jetty:jetty-client:8.1.22.v20160922'
 }
