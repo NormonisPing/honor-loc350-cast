@@ -56,9 +56,13 @@ dependencies {
     implementation 'androidx.media3:media3-ui:1.2.1'
 
     // DLNA / UPnP 协议栈 (jUPnP)
-    implementation 'org.jupnp:org.jupnp:2.7.1'
-    implementation 'org.jupnp:org.jupnp.android:2.7.1'
-    implementation 'org.jupnp:org.jupnp.support:2.7.1'
+    // implementation 'org.jupnp:org.jupnp:2.7.1'
+    // implementation 'org.jupnp:org.jupnp.android:2.7.1'
+    // implementation 'org.jupnp:org.jupnp.support:2.7.1'
+    // // DLNA / UPnP 协议栈 (jUPnP)
+    implementation 'org.jupnp:org.jupnp:2.6.0'
+    implementation 'org.jupnp:org.jupnp.android:2.6.0'
+    implementation 'org.jupnp:org.jupnp.support:2.6.0'
     implementation 'org.slf4j:slf4j-android:1.7.36'
 
     // Jetty 嵌入式 HTTP 服务（jUPnP Android 依赖）
