@@ -10,31 +10,17 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
-import org.jupnp.DefaultUpnpServiceConfiguration
-import org.jupnp.UpnpService
-import org.jupnp.UpnpServiceImpl
-import org.jupnp.binding.annotations.AnnotationLocalServiceBinder
-import org.jupnp.model.DefaultServiceManager
-import org.jupnp.model.meta.DeviceDetails
-import org.jupnp.model.meta.DeviceIdentity
-import org.jupnp.model.meta.LocalDevice
-import org.jupnp.model.meta.LocalService
-import org.jupnp.model.meta.ManufacturerDetails
-import org.jupnp.model.meta.ModelDetails
-import org.jupnp.model.types.UDADeviceType
-import org.jupnp.model.types.UDN
 import java.net.Inet4Address
 import java.net.NetworkInterface
-import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var player: ExoPlayer
+    private var player: ExoPlayer? = null
     private lateinit var playerView: PlayerView
     private lateinit var standbyView: View
     private lateinit var statusText: TextView
-    private lateinit var multicastLock: WifiManager.MulticastLock
-    private var upnpService: UpnpService? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
+    private var dlnaServer: SimpleDlnaServer? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,77 +30,58 @@ class MainActivity : AppCompatActivity() {
         standbyView = findViewById(R.id.standby_view)
         statusText = findViewById(R.id.status_text)
 
-        // 1. 获取 Wi-Fi 组播锁，避免电视过滤局域网 SSDP 发现包
-        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        multicastLock = wifi.createMulticastLock("HonorCastMulticastLock").apply {
-            setReferenceCounted(true)
-            acquire()
-        }
-
-        // 2. 初始化 Media3 ExoPlayer 播放器
-        player = ExoPlayer.Builder(this).build()
-        playerView.player = player
-
-        // 3. 在后台线程直接启动 jUPnP 服务
-        Thread {
-            try {
-                val service = UpnpServiceImpl(DefaultUpnpServiceConfiguration())
-                service.startup()
-                upnpService = service
-                registerDlnaDevice(service)
-                runOnUiThread {
-                    val ip = getLocalIpAddress() ?: "未获取 IP"
-                    statusText.text = "DLNA 服务已就绪 · 本机 IP: $ip"
-                }
-            } catch (e: Exception) {
-                runOnUiThread {
-                    statusText.text = "DLNA 启动失败: ${e.message}"
-                }
+        try {
+            // 1. 获取 Wi-Fi 组播锁
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            multicastLock = wifi?.createMulticastLock("HonorCastMulticastLock")?.apply {
+                setReferenceCounted(true)
+                acquire()
             }
-        }.start()
-    }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun registerDlnaDevice(service: UpnpService) {
-        val avService = AnnotationLocalServiceBinder()
-            .read(CastAVTransportService::class.java) as LocalService<CastAVTransportService>
+            // 2. 初始化播放器
+            player = ExoPlayer.Builder(this).build().also {
+                playerView.player = it
+            }
 
-        avService.manager = object : DefaultServiceManager<CastAVTransportService>(avService, null) {
-            override fun createServiceInstance() = CastAVTransportService(
-                onPlayUrl = { url, _ ->
-                    runOnUiThread {
-                        standbyView.visibility = View.GONE
-                        playerView.visibility = View.VISIBLE
-                        player.setMediaItem(MediaItem.fromUri(url))
-                        player.prepare()
-                        player.play()
-                    }
-                },
-                onAction = { action, value ->
-                    runOnUiThread {
-                        when (action) {
-                            "PLAY" -> player.play()
-                            "PAUSE" -> player.pause()
-                            "SEEK" -> player.seekTo(value)
-                            "STOP" -> {
-                                player.stop()
-                                playerView.visibility = View.GONE
-                                standbyView.visibility = View.VISIBLE
+            // 3. 启动轻量级原生 DLNA 服务
+            val ip = getLocalIpAddress()
+            if (ip == null) {
+                statusText.text = "未检测到局域网 IP，请检查智慧屏网络连接"
+            } else {
+                dlnaServer = SimpleDlnaServer(
+                    localIp = ip,
+                    onPlayUrl = { url ->
+                        runOnUiThread {
+                            standbyView.visibility = View.GONE
+                            playerView.visibility = View.VISIBLE
+                            player?.apply {
+                                setMediaItem(MediaItem.fromUri(url))
+                                prepare()
+                                play()
+                            }
+                        }
+                    },
+                    onAction = { action, value ->
+                        runOnUiThread {
+                            when (action) {
+                                "PLAY" -> player?.play()
+                                "PAUSE" -> player?.pause()
+                                "SEEK" -> player?.seekTo(value)
+                                "STOP" -> {
+                                    player?.stop()
+                                    playerView.visibility = View.GONE
+                                    standbyView.visibility = View.VISIBLE
+                                }
                             }
                         }
                     }
-                }
-            )
-        }
+                ).also { it.start() }
 
-        val identity = DeviceIdentity(UDN(UUID.nameUUIDFromBytes("LOK-350-CAST".toByteArray())))
-        val details = DeviceDetails(
-            "荣耀智慧屏 LOK-350 投屏助手",
-            ManufacturerDetails("HonorCast"),
-            ModelDetails("LOK-350", "HarmonyOS 1.0 Cast Receiver", "1.0")
-        )
-        val localDevice = LocalDevice(identity, UDADeviceType("MediaRenderer", 1), details, avService)
-        service.registry.addDevice(localDevice)
+                statusText.text = "DLNA 服务已就绪 · 本机 IP: $ip"
+            }
+        } catch (t: Throwable) {
+            statusText.text = "初始化异常: ${t.javaClass.simpleName} - ${t.message}"
+        }
     }
 
     private fun getLocalIpAddress(): String? {
@@ -132,7 +99,7 @@ class MainActivity : AppCompatActivity() {
                 }
             }
             null
-        } catch (e: Exception) {
+        } catch (_: Throwable) {
             null
         }
     }
@@ -141,11 +108,11 @@ class MainActivity : AppCompatActivity() {
         if (playerView.visibility == View.VISIBLE) {
             when (keyCode) {
                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                    if (player.isPlaying) player.pause() else player.play()
+                    player?.let { if (it.isPlaying) it.pause() else it.play() }
                     return true
                 }
                 KeyEvent.KEYCODE_BACK -> {
-                    player.stop()
+                    player?.stop()
                     playerView.visibility = View.GONE
                     standbyView.visibility = View.VISIBLE
                     return true
@@ -157,15 +124,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (multicastLock.isHeld) {
-            multicastLock.release()
-        }
-        Thread {
-            try {
-                upnpService?.shutdown()
-            } catch (_: Exception) {
-            }
-        }.start()
-        player.release()
+        dlnaServer?.stop()
+        try {
+            if (multicastLock?.isHeld == true) multicastLock?.release()
+        } catch (_: Throwable) {}
+        player?.release()
     }
 }
